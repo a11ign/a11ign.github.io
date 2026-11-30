@@ -17,7 +17,7 @@
     "@fontsource/atkinson-hyperlegible-mono": "^5.3.0",
     "@fontsource/bricolage-grotesque": "^5.3.0",
     "@fontsource/lexend": "^5.3.0",
-    "astro": "^7.4.12"
+    "astro": "^7.4.13"
   },
   "devDependencies": {
     "@a11ign/toolchain": "0.15.0",
