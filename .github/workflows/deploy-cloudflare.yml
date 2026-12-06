@@ -1,0 +1,60 @@
+name: Deploy to Cloudflare
+
+# A11-560: builds main and deploys it to Cloudflare as the static-assets Worker in wrangler.jsonc, served at
+# https://www.a11ign.com and https://a11ign.com. It runs on every push to main (a merge-queue merge, so `gate` has passed)
+# and on demand from the Actions tab. GitHub Pages (deploy.yml, preview.yml) is unchanged.
+#
+# One-time setup (chairman only):
+#   1. Cloudflare: My Profile > API Tokens > Create Token > "Edit Cloudflare Workers" template, scoped to this account
+#      and the zone a11ign.com.
+#   2. GitHub: gh secret set CLOUDFLARE_API_TOKEN -R a11ign/a11ign.github.io
+#              gh variable set CLOUDFLARE_ACCOUNT_ID -R a11ign/a11ign.github.io
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://www.a11ign.com
+    steps:
+      - name: Cloudflare credentials are set
+        id: creds
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::warning::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set; nothing deployed (see this file's one-time setup)."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v7
+        if: steps.creds.outputs.ready == 'true'
+      - uses: actions/setup-node@v7
+        if: steps.creds.outputs.ready == 'true'
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+        if: steps.creds.outputs.ready == 'true'
+      - run: npm run build
+        if: steps.creds.outputs.ready == 'true'
+      - name: Deploy
+        if: steps.creds.outputs.ready == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: "false"
+        run: npx wrangler deploy
