@@ -26,3 +26,6 @@ dist-preview/
 test-results/
 playwright-report/
 dist-preview-posts/
+
+# wrangler dev / deploy local state (A11-560)
+.wrangler/
