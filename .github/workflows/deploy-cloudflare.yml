@@ -2,7 +2,8 @@ name: Deploy to Cloudflare
 
 # A11-560: builds main and deploys it to Cloudflare as the static-assets Worker in wrangler.jsonc, served at
 # https://www.a11ign.com and https://a11ign.com. It runs on every push to main (a merge-queue merge, so `gate` has passed)
-# and on demand from the Actions tab. GitHub Pages (deploy.yml, preview.yml) is unchanged.
+# and on demand from the Actions tab. It is the only production deploy: GitHub Pages serves pull request previews alone
+# (preview.yml, under https://a11ign.github.io/pr-preview/).
 #
 # One-time setup (chairman only):
 #   1. Cloudflare: My Profile > API Tokens > Create Token > "Edit Cloudflare Workers" template, scoped to this account
