@@ -248,6 +248,14 @@ say(not evaluate(sweep, pull_request()) and not evaluate(sweep, review()), "arm 
 say(jobs["arm"].get("continue-on-error") is True and jobs["arm"]["concurrency"] == {"group": "auto-arm", "cancel-in-progress": False},
     "arm keeps continue-on-error and its own concurrency group")
 
+# Both arming jobs arm only when `main` has the merge flow (A11-274): the arming step waits on the `flow` step's output, whatever else changes around it.
+for name in ("arm", "arm-approved"):
+    steps = jobs[name]["steps"]
+    flow_at = [i for i, st in enumerate(steps) if st.get("id") == "flow"]
+    arming = [st for st in steps if "gh pr merge" in st.get("run", "")]
+    say(len(flow_at) == 1 and len(arming) == 1 and steps.index(arming[0]) > flow_at[0] and arming[0].get("if") == "steps.flow.outputs.ready == 'true'",
+        f"{name}'s arming step comes after the flow step and runs only when it says ready=true")
+
 # arm-approved.
 approved = jobs["arm-approved"]["if"]
 say(evaluate(approved, dispatch("7")) and not evaluate(approved, dispatch("7", ref="refs/heads/agent/x")) and not evaluate(approved, dispatch(""))
@@ -271,6 +279,11 @@ no = {
     "unlabeled for a label that is not a hold": pull_request(action="unlabeled", label="bug"),
     "a push": push, "a workflow_dispatch": dispatch("7"),
 }
+# Events that carry a same-repository pull_request payload but are not the two relay rides: only relay's event-name clauses can refuse them (a push or a dispatch
+# has a null pull_request, which the head clause refuses on its own, so those two cases alone would not notice a missing event-name clause).
+no["a pull_request_target event (GitHub does not start it; it must not be re-admitted)"] = {**pull_request(), "event_name": "pull_request_target"}
+no["a pull_request_review_comment event"] = {**review(), "event_name": "pull_request_review_comment"}
+no["a push event that carries a same-repository pull_request payload"] = {**pull_request(), "event_name": "push"}
 for label, event in yes.items(): say(evaluate(relay["if"], event), f"relay runs on {label}")
 for label, event in no.items(): say(not evaluate(relay["if"], event), f"relay does NOT run on {label}")
 say(relay.get("concurrency") == {"group": "auto-arm-relay-${{ github.event.pull_request.number }}", "cancel-in-progress": True},
