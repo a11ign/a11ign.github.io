@@ -1,0 +1,23 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // A11-560: the production site, deployed by .github/workflows/deploy-cloudflare.yml on every merge to main.
+  // Copied from danielbeck.dev: a pure static site, so no Worker script (`main`), only the built output.
+  "name": "a11ign",
+  "compatibility_date": "2026-12-06",
+  "assets": {
+    "directory": "./dist",
+    // Astro writes about.html for /about (build.format "file", trailingSlash "never"); this serves it there without a slash.
+    "html_handling": "auto-trailing-slash",
+    // Astro's 404 page, with a 404 status, for any path that is not a file.
+    "not_found_handling": "404-page",
+  },
+  // `wrangler deploy` attaches these and creates their DNS records in the a11ign.com zone.
+  // www is the canonical host (astro.config.mjs `site`); the apex serves the same site.
+  "routes": [
+    { "pattern": "www.a11ign.com", "custom_domain": true },
+    { "pattern": "a11ign.com", "custom_domain": true },
+  ],
+  // Production is the custom domains only; no *.workers.dev copy of the site.
+  "workers_dev": false,
+  "preview_urls": false,
+}
