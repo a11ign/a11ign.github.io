@@ -20,7 +20,7 @@
     "astro": "^7.4.14"
   },
   "devDependencies": {
-    "@a11ign/toolchain": "0.15.0",
+    "@a11ign/toolchain": "0.17.2",
     "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.65.2",
     "wrangler": "4.171.0"
