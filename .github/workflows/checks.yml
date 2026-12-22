@@ -1,4 +1,4 @@
-name: Checks
+name: ci
 
 # Builds the site and runs npm run check: axe-core against WCAG 2.2 AA on every page at 390 and 1440,
 # in light and dark, plus the behaviour, SEO and build checks. It is separate from the preview deploy.
@@ -6,6 +6,8 @@ name: Checks
 # It is also the merge gate (A11-274, as A11-237 gave announcement-emulator): the job `gate` below is the check the
 # `merge-queue-main` ruleset requires (`.github/rulesets/merge-queue-main.json`). `merge_group` is what lets the queue's temporary
 # branches run it: a required check that never runs on one blocks the queue for ever. A job added later goes into `gate`'s `needs`.
+#
+# THE NAME IS `ci` (A11-569): the generated `dependabot-auto.yml` starts after the workflow of that name, and under any other it never runs.
 on:
   # `edited` because a pull request that was open before this file merged has no `gate` run, and a body edit gives it one without a push.
   # The concurrency group below cancels the run an edit interrupts.

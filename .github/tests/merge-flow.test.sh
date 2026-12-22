@@ -12,6 +12,8 @@
 #     (the generated `dependabot-auto.yml` included: the toolchain no longer generates it).
 #   - `checks.yml`'s `gate` job: it passes only when `check` succeeded. A failed, skipped or cancelled `check` fails it, because a skipped
 #     required check would otherwise count as passed.
+#   - `checks.yml`'s name (A11-569): the generated `dependabot-auto.yml` starts only after the workflows it lists under `workflow_run`, so a CI
+#     workflow by any other name leaves it never running, with no red run to say so. The job `gate` must still report under the name the ruleset requires.
 #
 # Run from the repository root: `bash .github/tests/merge-flow.test.sh`. Needs bash, jq and python3 with PyYAML (all on GitHub's Ubuntu runners).
 set -uo pipefail
@@ -23,6 +25,18 @@ failures=0
 
 pass() { echo "PASS $1"; }
 fail() { echo "FAIL $1"; failures=$((failures + 1)); }
+
+# Counts the `PASS`/`FAIL` lines a Python check printed. A check that crashed or printed nothing is a failure, not a silent pass.
+report_results() { # <python exit> <output> <what ran>
+  if [ "$1" != 0 ] || [ -z "$2" ]; then fail "$3 did not run (python exit $1)"; return; fi
+  while IFS= read -r line; do
+    case "$line" in
+      PASS\ *) pass "${line#PASS }" ;;
+      FAIL\ *) fail "${line#FAIL }" ;;
+      *) fail "unexpected output from $3: $line" ;;
+    esac
+  done <<<"$2"
+}
 
 # The `run:` block of each step in <job> whose <key> is <value>, written to <out>.<n> (1, 2, ...); prints how many it wrote.
 extract_runs() {
@@ -346,18 +360,7 @@ offenders = [n for n in names if refused_workflow(n, open(f"{root}/.github/workf
 say(not offenders, "no workflow declares pull_request_target" + (f" -- GitHub never starts it on a public repository, so these never run: {', '.join(offenders)}" if offenders else ""))
 PY
 )
-policy_rc=$?
-if [ "$policy_rc" != 0 ] || [ -z "$policy_results" ]; then
-  fail "auto-arm.yml triggers, if: and policy checks did not run (python exit $policy_rc)"
-else
-  while IFS= read -r line; do
-    case "$line" in
-      PASS\ *) pass "${line#PASS }" ;;
-      FAIL\ *) fail "${line#FAIL }" ;;
-      *) fail "unexpected output from the trigger checks: $line" ;;
-    esac
-  done <<<"$policy_results"
-fi
+report_results $? "$policy_results" "auto-arm.yml triggers, if: and policy checks"
 
 # ---- checks.yml: the `gate` job --------------------------------------------------------------------------------------------------
 
@@ -376,6 +379,25 @@ for result in success failure skipped cancelled; do
     [ "$rc" != 0 ] && pass "gate fails when check was $result" || fail "gate should fail when check was $result (exit 0)"
   fi
 done
+
+# ---- checks.yml: the names others depend on (A11-569) ---------------------------------------------------------------------------
+
+names_result=$(python3 -I - "$ROOT" <<'PY'
+import json, sys, yaml
+
+root = sys.argv[1]
+def read(name): return yaml.safe_load(open(f"{root}/.github/workflows/{name}"))
+checks, auto = read("checks.yml"), read("dependabot-auto.yml")
+on = auto.get("on", auto.get(True))  # PyYAML reads the bare key `on` as the boolean True
+listened = on["workflow_run"]["workflows"]
+ruleset = json.load(open(f"{root}/.github/rulesets/merge-queue-main.json"))
+required = [c["context"] for r in ruleset["rules"] if r["type"] == "required_status_checks" for c in r["parameters"]["required_status_checks"]]
+print(("PASS " if checks.get("name") in listened else "FAIL ") + f"dependabot-auto.yml starts after checks.yml (named {checks.get('name')!r}, it listens for {listened})")
+gate = checks["jobs"]["gate"].get("name", "gate")
+print(("PASS " if required == [gate] else "FAIL ") + f"the ruleset's required check is the gate job's name (requires {required}, the job reports {gate!r})")
+PY
+)
+report_results $? "$names_result" "checks.yml name checks"
 
 echo
 if [ "$failures" -eq 0 ]; then echo "merge-flow tests: all passed"; else echo "merge-flow tests: $failures failed"; fi
