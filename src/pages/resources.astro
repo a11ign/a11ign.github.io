@@ -1,7 +1,7 @@
 ---
 import Page from '../layouts/Page.astro';
 import { href, RESOURCES_META } from '../lib/site';
-import { resourcePosts, resourcesLive } from '../data/resources';
+import { resourcePosts, areResourcesLive } from '../data/resources';
 
 // The chips and the "All resources" section show only when Resources is live (src/data/resources.ts).
 const kinds = { 'How-tos': 'How-to', Guides: 'Guide', Articles: 'Article', 'Worked examples': 'Worked example' } as const;
@@ -9,12 +9,12 @@ const chips = ['All', ...Object.keys(kinds)];
 const posts = resourcePosts;
 ---
 
-<Page path="/resources" title={RESOURCES_META.title} description={RESOURCES_META.description} noindex={!resourcesLive}>
-	<main id="main" tabindex="-1" data-filter-root={resourcesLive ? '' : undefined}>
+<Page path="/resources" title={RESOURCES_META.title} description={RESOURCES_META.description} noindex={!areResourcesLive}>
+	<main id="main" tabindex="-1" data-filter-root={areResourcesLive ? '' : undefined}>
 	    <div class="wrap hd">
 	      <h1 class="t80">Resources</h1>
 	      <p class="lead">How-tos, guides and articles to help you test with a real screen reader.</p>
-	      {resourcesLive && (
+	      {areResourcesLive && (
 	        <div role="group" aria-label="Filter resources" class="chips">
 	          {chips.map((chip) => (
 	            <button type="button" class="chipb" aria-pressed={String(chip === 'All')} data-chip={chip} data-kind={kinds[chip as keyof typeof kinds]}>{chip}</button>
@@ -40,7 +40,7 @@ const posts = resourcePosts;
 	      </article>
 	    </section>
 	
-	    {resourcesLive && (
+	    {areResourcesLive && (
 	      <section class="wrap list-sh" aria-labelledby="all">
 	        <div class="sh"><h2 id="all" class="h2" data-list-title>All resources</h2></div>
 	        <p class="small" role="status" style="color:var(--text-muted)" data-count>Showing {posts.length} of {posts.length} resources</p>

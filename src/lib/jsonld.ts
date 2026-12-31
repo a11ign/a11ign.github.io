@@ -1,21 +1,26 @@
-import { AUTHOR, DOCS_DATE, GITHUB_URL, SITE_URL, canonical } from './site';
+import type { FaqPageQuestion } from './jsonld.types';
+import { AUTHOR, canonical,DOCS_DATE, GITHUB_URL, SITE_URL } from './site.ts';
+
+const FREE_AGPL_ON_WINDOWS = {
+	applicationCategory: 'DeveloperApplication',
+	operatingSystem: 'Windows',
+	offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+	license: 'https://spdx.org/licenses/AGPL-3.0-or-later.html',
+};
 
 export function softwareApplication() {
 	return {
 		'@context': 'https://schema.org',
 		'@type': 'SoftwareApplication',
 		name: 'a11ign',
-		applicationCategory: 'DeveloperApplication',
-		operatingSystem: 'Windows',
-		offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
-		license: 'https://spdx.org/licenses/AGPL-3.0-or-later.html',
+		...FREE_AGPL_ON_WINDOWS,
 		url: `${SITE_URL}/`,
 		codeRepository: GITHUB_URL,
 		author: AUTHOR,
 	};
 }
 
-export function docsArticle(headline: string, description: string, path: string) {
+export function documentationArticle(headline: string, description: string, path: string) {
 	return {
 		'@context': 'https://schema.org',
 		'@type': 'Article',
@@ -28,8 +33,12 @@ export function docsArticle(headline: string, description: string, path: string)
 	};
 }
 
-/** Home, Documentation, then the page. /docs itself is just Home, Documentation. */
-export function docsBreadcrumbs(pageName: string | null, path: string) {
+/**
+ * Home, Documentation, then the page. /docs itself is just Home, Documentation.
+ * @param pageName the last crumb's name, or null on /docs
+ * @param path the page's address on the site
+ */
+export function documentationBreadcrumbs(pageName: string | null, path: string) {
 	const items = [
 		{ name: 'Home', url: `${SITE_URL}/` },
 		{ name: 'Documentation', url: canonical('/docs') },
@@ -42,7 +51,7 @@ export function docsBreadcrumbs(pageName: string | null, path: string) {
 	};
 }
 
-export function faqPage(questions: { question: string; answer: string }[]) {
+export function faqPage(questions: FaqPageQuestion[]) {
 	return {
 		'@context': 'https://schema.org',
 		'@type': 'FAQPage',

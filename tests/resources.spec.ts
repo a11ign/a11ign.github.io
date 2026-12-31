@@ -1,12 +1,18 @@
-import { expect, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-// @ts-expect-error: a plain .mjs module shared with scripts/check-build.mjs
-import { checkResourcesSwitch, resourcesAreLive, resourcesSignals } from '../scripts/resources-switch.mjs';
-// @ts-expect-error: a plain .mjs module
-import { serve } from '../scripts/serve.mjs';
+
+import { type APIRequestContext, expect, test } from '@playwright/test';
+
+import { areResourcesLive, checkResourcesSwitch, resourcesSignals } from '../scripts/resources-switch.ts';
+import { serve } from '../scripts/serve.ts';
+import type { Server } from './resources.types.ts';
+
+const textAt = async (request: APIRequestContext, url: string) => {
+	const response = await request.get(url);
+	return response.text();
+};
 
 test.describe('Resources while it has fewer than 3 real posts', () => {
 	test('is in neither the nav nor the footer', async ({ page }) => {
@@ -18,8 +24,8 @@ test.describe('Resources while it has fewer than 3 real posts', () => {
 	});
 
 	test('is in neither the sitemap nor llms.txt', async ({ request }) => {
-		expect(await (await request.get('/sitemap.xml')).text()).not.toContain('/resources');
-		expect(await (await request.get('/llms.txt')).text()).not.toContain('/resources');
+		expect(await textAt(request, '/sitemap.xml')).not.toContain('/resources');
+		expect(await textAt(request, '/llms.txt')).not.toContain('/resources');
 	});
 
 	test('/resources carries noindex and shows only the featured card, linking to /get-started', async ({ page }) => {
@@ -37,22 +43,23 @@ test.describe('Resources while it has fewer than 3 real posts', () => {
 
 	test('the six outputs agree in the built site', () => {
 		expect(Object.values(resourcesSignals('dist'))).toEqual([false, false, false, false, false, false]);
-		expect(resourcesAreLive('dist')).toBe(false);
+		expect(areResourcesLive('dist')).toBe(false);
 		expect(checkResourcesSwitch('dist')).toEqual([]);
 	});
 });
 
 test.describe('Resources in a build with 3 real posts', () => {
 	test.describe.configure({ mode: 'serial' });
-	let dir = '';
-	let server: { close: () => void };
+	let directory = '';
+	let server: Server;
 	let origin = '';
 
 	test.beforeAll(async () => {
-		dir = mkdtempSync(join(tmpdir(), 'a11ign-fixture-'));
-		const out = join(dir, 'dist');
+		directory = mkdtempSync(join(tmpdir(), 'a11ign-fixture-'));
+		const out = join(directory, 'dist');
+		const posts = join(process.cwd(), 'tests/fixtures/resources-3-posts.json');
 		execFileSync('npx', ['astro', 'build', '--outDir', out], {
-			env: { ...process.env, RESOURCES_POSTS_FILE: join(process.cwd(), 'tests/fixtures/resources-3-posts.json') },
+			env: { ...process.env, RESOURCES_POSTS_FILE: posts },
 			stdio: 'pipe',
 		});
 		const started = await serve(out);
@@ -62,21 +69,24 @@ test.describe('Resources in a build with 3 real posts', () => {
 
 	test.afterAll(() => {
 		server?.close();
-		if (dir) rmSync(dir, { recursive: true, force: true });
+		if (directory) rmSync(directory, { recursive: true, force: true });
 	});
 
 	test('the nav link, footer link, sitemap entry, llms.txt line, indexing and the "All resources" section all switch on together', async ({ page, request }) => {
-		expect(Object.values(resourcesSignals(join(dir, 'dist')))).toEqual([true, true, true, true, true, true]);
-		expect(resourcesAreLive(join(dir, 'dist'))).toBe(true);
-		expect(checkResourcesSwitch(join(dir, 'dist'))).toEqual([]);
+		const built = join(directory, 'dist');
+		const signals = resourcesSignals(built);
+		expect(Object.values(signals)).toEqual([true, true, true, true, true, true]);
+		expect(areResourcesLive(built)).toBe(true);
+		expect(checkResourcesSwitch(built)).toEqual([]);
 
 		await page.goto(`${origin}/`);
 		await expect(page.getByRole('navigation', { name: 'Main', exact: true }).getByRole('link', { name: 'Resources' })).toHaveAttribute('href', '/resources');
 		await expect(page.getByRole('navigation', { name: 'Footer' }).getByRole('link', { name: 'Resources' })).toHaveAttribute('href', '/resources');
-		expect(await (await request.get(`${origin}/sitemap.xml`)).text()).toContain('<loc>https://www.a11ign.com/resources</loc>');
-		const llms = await (await request.get(`${origin}/llms.txt`)).text();
+		expect(await textAt(request, `${origin}/sitemap.xml`)).toContain('<loc>https://www.a11ign.com/resources</loc>');
+		const llms = await textAt(request, `${origin}/llms.txt`);
 		expect(llms).toContain('- [Resources](https://www.a11ign.com/resources): How-tos, guides and articles for testing with a real screen reader.');
-		expect((await (await request.get(`${origin}/sitemap.xml`)).text()).match(/<loc>/g)).toHaveLength(16);
+		const sitemap = await textAt(request, `${origin}/sitemap.xml`);
+		expect(sitemap.match(/<loc>/g)).toHaveLength(16);
 
 		await page.goto(`${origin}/resources`);
 		await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
@@ -105,15 +115,17 @@ test.describe('Resources in a build with 3 real posts', () => {
 		await expect(page.locator('[data-chip]').first()).toBeHidden();
 		const posts = page.locator('li[data-kind]');
 		await expect(posts).toHaveCount(3);
-		for (const post of await posts.all()) await expect(post).toBeVisible();
+		const listed = await posts.all();
+		for (const post of listed) await expect(post).toBeVisible();
 		await context.close();
 	});
 
 	test('the build checks fail and name the mismatch when /resources is in the sitemap but the page carries noindex', () => {
-		const broken = join(dir, 'broken');
-		cpSync(join(dir, 'dist'), broken, { recursive: true });
-		const page = readFileSync(join(broken, 'resources.html'), 'utf8');
-		writeFileSync(join(broken, 'resources.html'), page.replace('<meta charset="utf-8"', '<meta name="robots" content="noindex"><meta charset="utf-8"'));
+		const broken = join(directory, 'broken');
+		cpSync(join(directory, 'dist'), broken, { recursive: true });
+		const resourcesPage = join(broken, 'resources.html');
+		const page = readFileSync(resourcesPage, 'utf8');
+		writeFileSync(resourcesPage, page.replace('<meta charset="utf-8"', '<meta name="robots" content="noindex"><meta charset="utf-8"'));
 		const problems: string[] = checkResourcesSwitch(broken);
 		expect(problems).toHaveLength(1);
 		expect(problems[0]).toContain('the Resources switch disagrees with itself');

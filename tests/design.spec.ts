@@ -1,8 +1,8 @@
-import { expect, test, type Page } from '@playwright/test';
+import { type APIRequestContext, expect, type Locator, type Page, test } from '@playwright/test';
 
-// How each page marks its sections, what it highlights, and where. The design system's "Section headings" and "Highlighting" rules.
-type Kind = 'chip' | 'marker' | 'plain' | 'none';
-const SECTIONS: Record<string, { kind: Kind; count: number }> = {
+import type { Box, BulletStyle, Kind, Scheme, Sections } from './design.types.ts';
+
+const SECTIONS: Record<string, Sections> = {
 	'/': { kind: 'chip', count: 5 },
 	'/get-started': { kind: 'chip', count: 5 },
 	'/docs/github-action': { kind: 'chip', count: 5 },
@@ -36,37 +36,13 @@ const HIGHLIGHTS: Record<string, string[]> = {
 };
 const H1_HIGHLIGHTS: Record<string, string> = { '/': 'hears it.', '/get-started': 'your workflow' };
 
-interface Box { w: number; h: number; bg: string; border: string; shadow: string; radius: string; text: string | null }
-const measure = (el: Element): Box => {
-	const cs = getComputedStyle(el);
-	const { width, height } = el.getBoundingClientRect();
-	return { w: width, h: height, bg: cs.backgroundColor, border: cs.borderTopWidth, shadow: cs.boxShadow, radius: cs.borderTopLeftRadius, text: el.textContent };
+const measure = (element: Element): Box => {
+	const cs = getComputedStyle(element);
+	const { width, height } = element.getBoundingClientRect();
+	return { w: width, h: height, bg: cs.backgroundColor, border: cs.borderTopWidth, shadow: cs.boxShadow, radius: cs.borderTopLeftRadius, text: element.textContent };
 };
 
-/** The numbered chip: 44px, 8px radius, two digits; in light mode a 2px ink outline and a 3px hard shadow. */
-function expectChip(box: Box, scheme: 'dark' | 'light') {
-	expect(box.h).toBe(44);
-	expect(box.w).toBeGreaterThanOrEqual(44);
-	expect(box.radius).toBe('8px');
-	expect(box.text).toMatch(/^\d{2}$/);
-	if (scheme === 'light') {
-		expect(box.border).toBe('2px');
-		expect(box.shadow).toContain('3px 3px 0px 0px');
-	} else expect(box.border).toBe('0px');
-}
-
-/** The square marker: 18px, 3px radius, no number; in light mode a 2px ink outline and a 2px hard shadow. */
-function expectSquare(box: Box, scheme: 'dark' | 'light') {
-	expect([box.w, box.h]).toEqual([18, 18]);
-	expect(box.radius).toBe('3px');
-	expect(box.text).toBe('');
-	if (scheme === 'light') {
-		expect(box.border).toBe('2px');
-		expect(box.shadow).toContain('2px 2px 0px 0px');
-	}
-}
-
-const marks = (page: Page) => page.$$eval('.hl, .a1-hl', (els) => els.map((el) => ({ text: el.textContent ?? '', inHeading: Boolean(el.closest('h1')) ? 'h1' : el.closest('h2, h3, h4') ? 'sub' : 'text' })));
+const marks = (page: Page) => page.$$eval('.hl, .a1-hl', (els) => els.map((element) => ({ text: element.textContent ?? '', inHeading: element.closest('h1') ? 'h1' : (element.closest('h2, h3, h4') ? 'sub' : 'text') })));
 
 for (const scheme of ['dark', 'light'] as const) {
 	test.describe(`section headings and highlights · ${scheme}`, () => {
@@ -77,28 +53,13 @@ for (const scheme of ['dark', 'light'] as const) {
 				await page.goto(path);
 				const sh = page.locator('main .sh');
 				await expect(sh).toHaveCount(expected.count);
-				for (const heading of await sh.all()) {
-					// A divider above, the h2 inside, and the marker if the kind has one.
-					expect(await heading.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe('1px');
-					await expect(heading.locator('h2')).toHaveCount(1);
-					const num = heading.locator('.num');
-					if (expected.kind === 'plain') {
-						await expect(num).toHaveCount(0);
-						continue;
-					}
-					await expect(num).toHaveCount(1);
-					await expect(num).toHaveAttribute('aria-hidden', 'true');
-					const box = await num.evaluate(measure);
-					expect(box.bg).toBe('rgb(212, 255, 58)');
-					if (expected.kind === 'chip') expectChip(box, scheme);
-					else expectSquare(box, scheme);
-				}
+				const headings = await sh.all();
+				for (const heading of headings) await expectSectionHeading(heading, expected.kind, scheme);
 				if (expected.kind === 'chip') {
 					const numbers = await sh.locator('.num').allTextContents();
 					expect(numbers).toEqual(numbers.map((_, i) => String(i + 1).padStart(2, '0')));
 				}
-				// No h2 anywhere in the page's sections is highlighted, and no heading level below h1 ever is.
-				await expect(page.locator('h2 .hl, h2 .a1-hl, h3 .hl, h3 .a1-hl')).toHaveCount(0);
+				await expectNoLowerHighlight(page);
 			});
 		}
 
@@ -109,7 +70,8 @@ for (const scheme of ['dark', 'light'] as const) {
 				expect(found.map((m) => m.text)).toEqual(HIGHLIGHTS[path] ?? []);
 				expect(found.filter((m) => m.inHeading === 'sub')).toEqual([]);
 				const h1Marks = found.filter((m) => m.inHeading === 'h1').map((m) => m.text);
-				expect(h1Marks).toEqual(H1_HIGHLIGHTS[path] ? [H1_HIGHLIGHTS[path]] : []);
+				const h1Highlight = H1_HIGHLIGHTS[path];
+				expect(h1Marks).toEqual(h1Highlight ? [h1Highlight] : []);
 				expect(found.length).toBeLessThanOrEqual(1);
 			});
 		}
@@ -132,20 +94,8 @@ test.describe('plain text lists', () => {
 			await page.goto('/docs/contributing');
 			const items = page.locator('main section').first().locator('li');
 			await expect(items).toHaveCount(4);
-			for (const item of await items.all()) {
-				const style = await item.evaluate((el) => {
-					const li = getComputedStyle(el);
-					const before = getComputedStyle(el, '::before');
-					return { list: li.listStyleType, pad: li.paddingLeft, w: before.width, h: before.height, bg: before.backgroundColor, radius: before.borderTopLeftRadius, border: before.borderTopWidth, shadow: before.boxShadow };
-				});
-				expect(style).toMatchObject({ list: 'none', pad: '26px', w: '10px', h: '10px', bg: 'rgb(212, 255, 58)', radius: '2px' });
-				if (scheme === 'light') {
-					// The browser rounds a used border to a whole device pixel, so the 1.5px outline is read from the stylesheet.
-					expect(await page.evaluate(() => [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]).some((rule) => rule instanceof CSSStyleRule && rule.selectorText.includes('::before') && rule.cssText.includes('border: 1.5px solid')))).toBe(true);
-					expect(style.border).not.toBe('0px');
-					expect(style.shadow).toContain('1.5px 1.5px 0px 0px');
-				} else expect(style.border).toBe('0px');
-			}
+			const bullets = await items.all();
+			for (const item of bullets) await expectLimeBullet(page, item, scheme);
 			await context.close();
 		});
 	}
@@ -159,13 +109,14 @@ test.describe('Home', () => {
 			await page.goto('/');
 			await expect(page.getByRole('list', { name: 'Key facts' }).getByRole('listitem')).toHaveText(['Free and open source', 'No data sent to us']);
 			const order = await page.evaluate(() => {
-				const hero = document.querySelector('.hero .in')!;
-				return [...hero.children].map((el) => el.className || el.tagName.toLowerCase());
+				const hero = document.querySelector('.hero .in');
+				if (!hero) throw new Error('the page has no hero');
+				return [...hero.children].map((element) => element.className || element.tagName.toLowerCase());
 			});
 			expect(order.slice(-3)).toEqual(['btns', 'aud', 'facts']);
 			const aud = page.getByText('For developers and QA teams who ship web apps.');
 			await expect(aud).toBeVisible();
-			expect(await aud.evaluate((el) => getComputedStyle(el).color)).toBe(scheme === 'dark' ? 'rgb(208, 198, 230)' : 'rgb(76, 66, 102)');
+			expect(await aud.evaluate((element) => getComputedStyle(element).color)).toBe(scheme === 'dark' ? 'rgb(208, 198, 230)' : 'rgb(76, 66, 102)');
 			await context.close();
 		});
 	}
@@ -206,7 +157,9 @@ test.describe('Footer and follow links', () => {
 		const gaps = await page.$$eval('.sf .soc .fl', (links) => {
 			const rects = links.map((link) => {
 				const range = document.createRange();
-				range.selectNodeContents(link.firstChild!); // the visible text, not the hidden "(opens in a new tab)"
+				const visibleText = link.firstChild;
+				if (!visibleText) throw new Error('the link has no text');
+				range.selectNodeContents(visibleText);
 				return range.getBoundingClientRect();
 			});
 			return rects.slice(1).map((rect, i) => rect.left - rects[i].right);
@@ -238,7 +191,7 @@ test.describe('Get started', () => {
 	test('the 40-character commit note sits directly under the workflow code block, above steps 1 to 3', async ({ page }) => {
 		await page.goto('/get-started');
 		const section = page.locator('section[aria-labelledby="r1"]');
-		const children = await section.evaluate((el) => [...el.children].filter((child) => child.tagName !== 'SCRIPT').map((child) => `${child.tagName.toLowerCase()}.${child.className}`));
+		const children = await section.evaluate((element) => [...element.children].filter((child) => child.tagName !== 'SCRIPT').map((child) => `${child.tagName.toLowerCase()}.${child.className}`));
 		const code = children.indexOf('div.a1-code');
 		expect(children[code + 1]).toBe('p.note');
 		expect(children[code + 2]).toBe('ol.steps');
@@ -275,7 +228,7 @@ test.describe('FAQ', () => {
 test.describe('How we know it works and About', () => {
 	test('no heading starts with "Step 1", "Step 2" or "Step 3"', async ({ page }) => {
 		await page.goto('/docs/how-we-know-it-works');
-		const headings = await page.$$eval('h1, h2, h3', (els) => els.map((el) => el.textContent ?? ''));
+		const headings = await page.$$eval('h1, h2, h3', (els) => els.map((element) => element.textContent ?? ''));
 		expect(headings.filter((text) => /^Step \d/.test(text))).toEqual([]);
 		expect(headings).toEqual(expect.arrayContaining(['Learning from pairs of pages', 'A test set it never saw', 'Real websites', 'The quick check']));
 	});
@@ -284,7 +237,7 @@ test.describe('How we know it works and About', () => {
 		test(`${scheme}: the stat row, 99.71% and 57% are large numerals`, async ({ browser }) => {
 			const context = await browser.newContext({ colorScheme: scheme, viewport: { width: 1440, height: 900 } });
 			const page = await context.newPage();
-			const size = (selector: string) => page.locator(selector).first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+			const size = (selector: string) => page.locator(selector).first().evaluate((element) => Number(getComputedStyle(element).fontSize.replace('px', '')));
 			await page.goto('/docs/how-we-know-it-works');
 			await expect(page.locator('.stat .nm')).toHaveText(['4,668', '1,250', '231', '129']);
 			expect(await size('.stat .nm')).toBeGreaterThanOrEqual(64);
@@ -293,17 +246,13 @@ test.describe('How we know it works and About', () => {
 			await page.goto('/about');
 			await expect(page.locator('.bignum')).toHaveText('57%');
 			expect(await size('.bignum')).toBeGreaterThanOrEqual(72);
-			// A numeral is never a second highlight: in light mode it is ink on white, not ink on lime.
-			if (scheme === 'light') expect(await page.locator('.bignum span').evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
+			if (scheme === 'light') await expectNumeralNotHighlighted(page);
 			await context.close();
 		});
 	}
 
 	test('every roadmap card says "Coming soon" or "Planned"', async ({ page }) => {
-		for (const path of ['/about', '/docs/how-we-know-it-works']) {
-			await page.goto(path);
-			await expect(page.locator('.rm .a1-badge')).toHaveText(['Coming soon', 'Planned', 'Planned', 'Planned']);
-		}
+		for (const path of ['/about', '/docs/how-we-know-it-works']) await expectRoadmapBadges(page, path);
 	});
 });
 
@@ -334,20 +283,13 @@ test.describe('GitHub Action guide', () => {
 test.describe('copy rules', () => {
 	test('"screen-reader" and "Nothing leaves your machine" appear on no page, in any head tag or in llms.txt', async ({ page, request }) => {
 		const paths = ['/', '/get-started', '/what-it-checks', '/docs', '/docs/github-action', '/docs/how-we-know-it-works', '/docs/security', '/docs/contributing', '/resources', '/about', '/faq', '/contact', '/privacy', '/cookies', '/terms', '/accessibility', '/pricing'];
-		for (const path of paths) {
-			const text = await (await page.request.get(path, { failOnStatusCode: false })).text();
-			expect(text, path).not.toMatch(/screen-reader/i);
-			expect(text, path).not.toMatch(/nothing leaves your machine/i);
-		}
-		for (const file of ['/llms.txt', '/sitemap.xml']) {
-			const text = await (await request.get(file)).text();
-			expect(text, file).not.toMatch(/screen-reader/i);
-			expect(text, file).not.toMatch(/nothing leaves your machine/i);
-		}
+		for (const path of paths) await expectAllowedCopy(page.request, path);
+		for (const file of ['/llms.txt', '/sitemap.xml']) await expectAllowedCopy(request, file);
 	});
 
 	test('the share card keeps its size and the share image alt text has no hyphen', async ({ request, page }) => {
-		const png = Buffer.from(await (await request.get('/a11ign-share-card.png')).body());
+		const response = await request.get('/a11ign-share-card.png');
+		const png = Buffer.from(await response.body());
 		expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([2400, 1260]);
 		await page.goto('/');
 		expect(await page.locator('meta[property="og:image:alt"]').getAttribute('content')).toBe('a11ign: test accessibility the way a screen reader user hears it');
@@ -359,11 +301,119 @@ test.describe('motion', () => {
 	test('prefers-reduced-motion removes every transition', async ({ browser }) => {
 		const context = await browser.newContext({ reducedMotion: 'reduce' });
 		const page = await context.newPage();
-		for (const path of ['/', '/get-started', '/docs', '/resources', '/docs/security']) {
-			await page.goto(path);
-			const moving = await page.$$eval('body *', (els) => els.filter((el) => parseFloat(getComputedStyle(el).transitionDuration) > 0).map((el) => `${el.tagName}.${el.className}`));
-			expect(moving, path).toEqual([]);
-		}
+		for (const path of ['/', '/get-started', '/docs', '/resources', '/docs/security']) await expectStill(page, path);
 		await context.close();
 	});
 });
+
+/**
+ * A divider above, the h2 inside, and the marker if the kind has one.
+ * @param heading the section heading
+ * @param kind how the page marks its sections
+ * @param scheme the colour scheme it was drawn in
+ */
+async function expectSectionHeading(heading: Locator, kind: Kind, scheme: Scheme) {
+	expect(await heading.evaluate((element) => getComputedStyle(element).borderTopWidth)).toBe('1px');
+	await expect(heading.locator('h2')).toHaveCount(1);
+	const marker = heading.locator('.num');
+	if (kind === 'plain') await expect(marker).toHaveCount(0);
+	else await expectMarker(marker, kind, scheme);
+}
+
+async function expectMarker(marker: Locator, kind: Kind, scheme: Scheme) {
+	await expect(marker).toHaveCount(1);
+	await expect(marker).toHaveAttribute('aria-hidden', 'true');
+	const box = await marker.evaluate(measure);
+	expect(box.bg).toBe('rgb(212, 255, 58)');
+	if (kind === 'chip') expectChip(box, scheme);
+	else expectSquare(box, scheme);
+}
+
+/**
+ * The square marker: 18px, 3px radius, no number; in light mode a 2px ink outline and a 2px hard shadow.
+ * @param box the marker as measured
+ * @param scheme the colour scheme it was drawn in
+ */
+function expectSquare(box: Box, scheme: 'dark' | 'light') {
+	expect([box.w, box.h]).toEqual([18, 18]);
+	expect(box.radius).toBe('3px');
+	expect(box.text).toBe('');
+	if (scheme !== 'light') {
+		return;
+	}
+
+	expect(box.border).toBe('2px');
+	expect(box.shadow).toContain('2px 2px 0px 0px');
+}
+
+/**
+ * The numbered chip: 44px, 8px radius, two digits; in light mode a 2px ink outline and a 3px hard shadow.
+ * @param box the chip as measured
+ * @param scheme the colour scheme it was drawn in
+ */
+function expectChip(box: Box, scheme: 'dark' | 'light') {
+	expect(box.h).toBe(44);
+	expect(box.w).toBeGreaterThanOrEqual(44);
+	expect(box.radius).toBe('8px');
+	expect(box.text).toMatch(/^\d{2}$/);
+	if (scheme === 'light') {
+		expect(box.border).toBe('2px');
+		expect(box.shadow).toContain('3px 3px 0px 0px');
+	} else expect(box.border).toBe('0px');
+}
+
+/**
+ * No h2 anywhere in the page's sections is highlighted, and no heading level below h1 ever is.
+ * @param page the page under test
+ */
+async function expectNoLowerHighlight(page: Page) {
+	await expect(page.locator('h2 .hl, h2 .a1-hl, h3 .hl, h3 .a1-hl')).toHaveCount(0);
+}
+
+async function expectLimeBullet(page: Page, item: Locator, scheme: Scheme) {
+	const style = await item.evaluate((element) => {
+		const li = getComputedStyle(element);
+		const before = getComputedStyle(element, '::before');
+		return { list: li.listStyleType, pad: li.paddingLeft, w: before.width, h: before.height, bg: before.backgroundColor, radius: before.borderTopLeftRadius, border: before.borderTopWidth, shadow: before.boxShadow };
+	});
+	expect(style).toMatchObject({ list: 'none', pad: '26px', w: '10px', h: '10px', bg: 'rgb(212, 255, 58)', radius: '2px' });
+	if (scheme === 'light') await expectLightOutline(page, style);
+	else expect(style.border).toBe('0px');
+}
+
+/**
+ * The browser rounds a used border to a whole device pixel, so the 1.5px outline is read from the stylesheet.
+ * @param page the page under test
+ * @param style the bullet as computed
+ */
+async function expectLightOutline(page: Page, style: BulletStyle) {
+	expect(await page.evaluate(() => [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]).some((rule) => rule instanceof CSSStyleRule && rule.selectorText.includes('::before') && rule.cssText.includes('border: 1.5px solid')))).toBe(true);
+	expect(style.border).not.toBe('0px');
+	expect(style.shadow).toContain('1.5px 1.5px 0px 0px');
+}
+
+/**
+ * A numeral is never a second highlight: in light mode it is ink on white, not ink on lime.
+ * @param page the page under test
+ */
+async function expectNumeralNotHighlighted(page: Page) {
+	expect(await page.locator('.bignum span').evaluate((element) => getComputedStyle(element).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
+}
+
+async function expectRoadmapBadges(page: Page, path: string) {
+	await page.goto(path);
+	await expect(page.locator('.rm .a1-badge')).toHaveText(['Coming soon', 'Planned', 'Planned', 'Planned']);
+}
+
+async function expectAllowedCopy(request: APIRequestContext, url: string) {
+	const response = await request.get(url, { failOnStatusCode: false });
+	const text = await response.text();
+	expect(text, url).not.toMatch(/screen-reader/i);
+	expect(text, url).not.toMatch(/nothing leaves your machine/i);
+}
+
+async function expectStill(page: Page, path: string) {
+	await page.goto(path);
+	const moving = await page.$$eval('body *', (els) => els.filter((element) => Number(getComputedStyle(element).transitionDuration.split(',', 1)[0].replace('s', '')) > 0).map((element) => `${element.tagName}.${element.className}`));
+	expect(moving, path).toEqual([]);
+}

@@ -2,11 +2,11 @@
 import Page from '../layouts/Page.astro';
 import LinkCard from '../components/LinkCard.astro';
 import { href, pageMeta } from '../lib/site';
-import { docsArticle, docsBreadcrumbs } from '../lib/jsonld';
+import { documentationArticle, documentationBreadcrumbs } from '../lib/jsonld';
 const h1 = "Documentation";
 ---
 
-<Page path="/docs" ogType="article" jsonLd={[docsArticle(h1, pageMeta('/docs').description, '/docs'), docsBreadcrumbs(null, '/docs')]}>
+<Page path="/docs" ogType="article" jsonLd={[documentationArticle(h1, pageMeta('/docs').description, '/docs'), documentationBreadcrumbs(null, '/docs')]}>
 	<main id="main" tabindex="-1">
 	    <div class="hd">
 	      <h1 class="t60">Documentation</h1>

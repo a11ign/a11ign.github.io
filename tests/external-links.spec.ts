@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { isExternalHref, markExternalLinks } from '../src/lib/external-links';
-import { PAGES } from './pages';
+
+import { isExternalHref, markExternalLinks } from '../src/lib/external-links.ts';
+import { PAGES } from './pages.ts';
 
 test.describe('markExternalLinks', () => {
 	test('opens a link to another site in a new tab and says so after its text', () => {
@@ -36,11 +37,11 @@ test.describe('external links in the built site', () => {
 		test(`${path}: every link that leaves a11ign opens in a new tab, says so, and no internal link does`, async ({ page }) => {
 			await page.goto(path);
 			const links = await page.$$eval('a[href]', (anchors) =>
-				anchors.map((a) => ({
-					href: a.getAttribute('href') ?? '',
-					target: a.getAttribute('target'),
-					rel: a.getAttribute('rel'),
-					name: a.getAttribute('aria-label') ?? a.textContent ?? '',
+				anchors.map((anchor) => ({
+					href: anchor.getAttribute('href') ?? '',
+					target: anchor.getAttribute('target'),
+					rel: anchor.getAttribute('rel'),
+					name: anchor.getAttribute('aria-label') ?? anchor.textContent ?? '',
 				})),
 			);
 			const external = links.filter((link) => /^https?:\/\//.test(link.href) && !/^https:\/\/(www\.)?a11ign\.com(\/|$)/.test(link.href));
@@ -49,13 +50,15 @@ test.describe('external links in the built site', () => {
 				expect(link, link.href).toMatchObject({ target: '_blank', rel: 'noopener noreferrer' });
 				expect(link.name, link.href).toContain('(opens in a new tab)');
 			}
-			for (const link of links.filter((l) => !external.includes(l))) expect(link.target, link.href).toBeNull();
+			const internal = links.filter((link) => !external.includes(link));
+			for (const link of internal) expect(link.target, link.href).toBeNull();
 		});
 	}
 
 	test('GitHub counts as outside: the nav, the Star pill and the hero button all open a new tab', async ({ page }) => {
 		await page.goto('/');
-		for (const link of await page.locator('a[href="https://github.com/a11ign/a11ign"]').all()) await expect(link).toHaveAttribute('target', '_blank');
+		const repositoryLinks = await page.locator('a[href="https://github.com/a11ign/a11ign"]').all();
+		for (const link of repositoryLinks) await expect(link).toHaveAttribute('target', '_blank');
 		await expect(page.getByRole('navigation', { name: 'Main', exact: true }).getByRole('link', { name: 'GitHub (opens in a new tab)' })).toBeVisible();
 	});
 
@@ -64,6 +67,6 @@ test.describe('external links in the built site', () => {
 		const hint = page.locator('.ext-hint').first();
 		const box = await hint.boundingBox();
 		expect(box?.width).toBeLessThanOrEqual(1);
-		expect(await hint.evaluate((el) => getComputedStyle(el).position)).toBe('absolute');
+		expect(await hint.evaluate((element) => getComputedStyle(element).position)).toBe('absolute');
 	});
 });

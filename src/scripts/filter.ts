@@ -1,26 +1,29 @@
-// Resources filter chips: a chip shows only the matching posts, retitles the list and updates the count.
+import type { FilterParts } from './filter.types.ts';
+
+/** Resources filter chips: a chip shows only the matching posts, retitles the list and updates the count. */
 export function setupFilter() {
+	const parts = findFilterParts();
+	if (!parts) return;
+	for (const chip of parts.chips) chip.addEventListener('click', () => showChosen(parts, chip));
+}
+
+function findFilterParts(): FilterParts | null {
 	const root = document.querySelector<HTMLElement>('[data-filter-root]');
-	if (!root) return;
+	if (!root) return null;
 	const chips = [...root.querySelectorAll<HTMLButtonElement>('[data-chip]')];
 	const posts = [...root.querySelectorAll<HTMLElement>('li[data-kind]')];
 	const title = root.querySelector<HTMLElement>('[data-list-title]');
 	const count = root.querySelector<HTMLElement>('[data-count]');
-	if (!title || !count) return;
+	return title && count ? { chips, posts, title, count } : null;
+}
 
-	for (const chip of chips) {
-		chip.addEventListener('click', () => {
-			const name = chip.dataset.chip ?? 'All';
-			const kind = chip.dataset.kind;
-			for (const c of chips) c.setAttribute('aria-pressed', String(c === chip));
-			let shown = 0;
-			for (const post of posts) {
-				const match = !kind || post.dataset.kind === kind;
-				post.hidden = !match;
-				if (match) shown += 1;
-			}
-			title.textContent = name === 'All' ? 'All resources' : name;
-			count.textContent = `Showing ${shown} of ${posts.length} resources`;
-		});
-	}
+function showChosen(parts: FilterParts, chip: HTMLButtonElement) {
+	const { chips, posts, title, count } = parts;
+	const name = chip.dataset.chip ?? 'All';
+	const kind = chip.dataset.kind;
+	for (const other of chips) other.setAttribute('aria-pressed', String(other === chip));
+	const matching = new Set(posts.filter((post) => !kind || post.dataset.kind === kind));
+	for (const post of posts) post.hidden = !matching.has(post);
+	title.textContent = name === 'All' ? 'All resources' : name;
+	count.textContent = `Showing ${matching.size} of ${posts.length} resources`;
 }

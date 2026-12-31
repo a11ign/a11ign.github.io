@@ -3,11 +3,11 @@ import '../../styles/kit.css';
 import Page from '../../layouts/Page.astro';
 import Card from '../../components/Card.astro';
 import { href, pageMeta } from '../../lib/site';
-import { docsArticle, docsBreadcrumbs } from '../../lib/jsonld';
+import { documentationArticle, documentationBreadcrumbs } from '../../lib/jsonld';
 const h1 = "Security";
 ---
 
-<Page path="/docs/security" ogType="article" jsonLd={[docsArticle(h1, pageMeta('/docs/security').description, '/docs/security'), docsBreadcrumbs(h1, '/docs/security')]}>
+<Page path="/docs/security" ogType="article" jsonLd={[documentationArticle(h1, pageMeta('/docs/security').description, '/docs/security'), documentationBreadcrumbs(h1, '/docs/security')]}>
 	<main id="main" tabindex="-1">
 	    <div class="bd first"><div class="wrap"><h1 class="t60">Security</h1></div></div>
 	    <div class="bd"><section class="wrap prose" aria-labelledby="s0" style="gap:var(--space-4)"><div class="sh"><span class="num ico" aria-hidden="true"></span><h2 id="s0" class="t28">Read this before you point it at a site</h2></div>

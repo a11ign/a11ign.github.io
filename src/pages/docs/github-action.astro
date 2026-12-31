@@ -3,12 +3,12 @@ import '../../styles/kit.css';
 import Page from '../../layouts/Page.astro';
 import CodeBlock from '../../components/CodeBlock.astro';
 import { href, pageMeta } from '../../lib/site';
-import { docsArticle, docsBreadcrumbs } from '../../lib/jsonld';
+import { documentationArticle, documentationBreadcrumbs } from '../../lib/jsonld';
 const h1 = "GitHub Action guide";
 const wf = "name: a11ign\n\non:\n  pull_request:\n  workflow_dispatch:\n\njobs:\n  a11ign:\n    runs-on: windows-2022\n    timeout-minutes: 20\n    permissions:\n      contents: read\n      pull-requests: write\n    steps:\n      - uses: actions/checkout@v7\n      - uses: a11ign/a11ign@<full-40-character-commit>\n        id: a11ign\n        with:\n          url: https://example.com/contact\n          task: Send an enquiry\n      - uses: actions/upload-artifact@v7\n        if: always() && steps.a11ign.outputs.result-json != ''\n        with:\n          name: a11ign-result\n          path: |\n            ${{ steps.a11ign.outputs.result-json }}\n            ${{ steps.a11ign.outputs.summary-md }}";
 ---
 
-<Page path="/docs/github-action" ogType="article" jsonLd={[docsArticle(h1, pageMeta('/docs/github-action').description, '/docs/github-action'), docsBreadcrumbs(h1, '/docs/github-action')]}>
+<Page path="/docs/github-action" ogType="article" jsonLd={[documentationArticle(h1, pageMeta('/docs/github-action').description, '/docs/github-action'), documentationBreadcrumbs(h1, '/docs/github-action')]}>
 	<main id="main" tabindex="-1">
 	    <div class="bd first"><div class="wrap"><h1 class="t60">GitHub Action guide</h1></div><div class="wrap"><p class="lead" style="margin:16px 0 0">A step-by-step guide to adding a11ign to a GitHub workflow: the workflow file, every setting, and what you get back.</p></div></div>
 	    <div class="bd"><section class="wrap prose" aria-labelledby="d0" style="gap:var(--space-4)"><div class="sh"><span class="num" aria-hidden="true">01</span><h2 id="d0" class="t28">What this does</h2></div>
