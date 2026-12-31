@@ -16,6 +16,12 @@ test.describe('markExternalLinks', () => {
 		);
 	});
 
+	test('keeps the characters of an aria-label that a replacement text would read as an instruction', () => {
+		expect(markExternalLinks('<a href="https://example.com/" aria-label="Costs $$5 $& more">Prices</a>')).toBe(
+			'<a href="https://example.com/" aria-label="Costs $$5 $& more (opens in a new tab)" target="_blank" rel="noopener noreferrer">Prices</a>',
+		);
+	});
+
 	test('leaves the site\'s own links, in-page links, mail links and placeholders alone', () => {
 		for (const href of ['/docs', '#main', '#', 'mailto:hello@a11ign.com', 'https://www.a11ign.com/docs', 'https://a11ign.com/', '/pr-preview/pr-5/docs']) {
 			const link = `<a href="${href}">Go</a>`;
