@@ -1,6 +1,6 @@
 ---
 import { GITHUB_URL, href } from '../lib/site';
-import { resourcesLive } from '../data/resources';
+import { areResourcesLive } from '../data/resources';
 import Button from './Button.astro';
 import StarPill from './StarPill.astro';
 import Logo from './Logo.astro';
@@ -9,7 +9,7 @@ const links = [
 	{ label: 'Get started', href: href('/get-started') },
 	{ label: 'What it checks', href: href('/what-it-checks') },
 	{ label: 'Docs', href: href('/docs') },
-	...(resourcesLive ? [{ label: 'Resources', href: href('/resources') }] : []),
+	...(areResourcesLive ? [{ label: 'Resources', href: href('/resources') }] : []),
 	{ label: 'About', href: href('/about') },
 	{ label: 'GitHub', href: GITHUB_URL },
 ];

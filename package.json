@@ -1,28 +1,40 @@
 {
   "name": "a11ign.github.io",
-  "type": "module",
   "version": "0.0.1",
-  "engines": {
-    "node": ">=22.23.4"
-  },
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
   "scripts": {
-    "dev": "astro dev",
-    "build": "astro build",
-    "preview": "astro preview",
     "astro": "astro",
-    "share-card": "node scripts/make-share-card.mjs",
-    "check": "npm run build && node scripts/check-build.mjs && playwright test"
+    "build": "astro build",
+    "check": "npm run build && node scripts/check-build.ts && playwright test",
+    "dev": "astro dev",
+    "lint": "eslint .",
+    "preview": "astro preview",
+    "share-card": "node scripts/make-share-card.ts",
+    "typecheck": "astro sync && tsc --noEmit"
   },
   "dependencies": {
-    "@fontsource/atkinson-hyperlegible-mono": "^5.3.1",
-    "@fontsource/bricolage-grotesque": "^5.3.2",
-    "@fontsource/lexend": "^5.3.1",
-    "astro": "^7.5.2"
+    "@fontsource/atkinson-hyperlegible-mono": "5.3.1",
+    "@fontsource/bricolage-grotesque": "5.3.2",
+    "@fontsource/lexend": "5.3.1",
+    "astro": "7.5.2"
   },
   "devDependencies": {
     "@a11ign/toolchain": "0.17.4",
-    "@axe-core/playwright": "^4.14.1",
-    "@playwright/test": "^1.66.1",
+    "@axe-core/playwright": "4.14.1",
+    "@hey-proxie/clean-code-lint": "0.4.0",
+    "@playwright/test": "1.66.1",
+    "@types/node": "24.19.5",
+    "eslint": "10.17.0",
+    "eslint-plugin-jsdoc": "65.9.0",
+    "eslint-plugin-package-json": "1.15.1",
+    "jiti": "2.7.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.76.0",
     "wrangler": "4.176.0"
+  },
+  "engines": {
+    "node": ">=22.23.4"
   }
 }

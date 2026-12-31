@@ -1,20 +1,23 @@
-import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { CONTENT_PAGES, SITEMAP_PAGES } from './pages';
+
+import { type APIRequestContext, type Browser, expect, type Locator, type Page, test } from '@playwright/test';
+
+import type { Control, WithFinish, WithName, WithNameAcceptedAnswer, WithSpoken, WithThemeAtBody } from './behaviour.types.ts';
+import { CONTENT_PAGES, SITEMAP_PAGES } from './pages.ts';
 
 const GITHUB = 'https://github.com/a11ign/a11ign';
 const read = (name: string) => readFileSync(new URL(`../src/data/seo/${name}`, import.meta.url), 'utf8');
+/** The social links are all supplied now, so none of these may be left on Contact: X and LinkedIn are live. */
+const SOCIAL_PLACEHOLDER = /\[(handle|page|community|channel)\]/;
+
+async function textAt(request: APIRequestContext, url: string) {
+	const response = await request.get(url);
+	return response.text();
+}
 
 test.describe('theme', () => {
 	test('a first-time visitor gets their system theme', async ({ browser }) => {
-		for (const scheme of ['light', 'dark'] as const) {
-			const context = await browser.newContext({ colorScheme: scheme });
-			const page = await context.newPage();
-			await page.goto('/');
-			const ground = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-			expect(ground).toBe(scheme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(18, 13, 28)');
-			await context.close();
-		}
+		for (const scheme of ['light', 'dark'] as const) await expectSystemTheme(browser, scheme);
 	});
 
 	test('the toggle switches at once, relabels, and the choice survives a page change and a reload with no flash', async ({ browser }) => {
@@ -31,18 +34,10 @@ test.describe('theme', () => {
 		await expect(page).toHaveURL(/\/docs$/);
 		await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 
-		// The saved choice is applied while the head is parsed, before the body exists, so there is no flash of dark.
 		const fresh = await context.newPage();
-		await fresh.addInitScript(() => {
-			new MutationObserver((_, observer) => {
-				if (document.body) {
-					(window as unknown as { themeAtBody: string | null }).themeAtBody = document.documentElement.getAttribute('data-theme');
-					observer.disconnect();
-				}
-			}).observe(document, { childList: true, subtree: true });
-		});
+		await fresh.addInitScript(recordThemeAtBody);
 		await fresh.goto('/about');
-		expect(await fresh.evaluate(() => (window as unknown as { themeAtBody: string | null }).themeAtBody)).toBe('light');
+		expect(await fresh.evaluate(() => (globalThis as unknown as WithThemeAtBody).themeAtBody)).toBe('light');
 		expect(await context.cookies()).toEqual([]);
 		await context.close();
 	});
@@ -50,7 +45,7 @@ test.describe('theme', () => {
 	test('a blocked localStorage falls back to the system theme without errors', async ({ browser }) => {
 		const context = await browser.newContext({ colorScheme: 'light' });
 		await context.addInitScript(() => {
-			Object.defineProperty(window, 'localStorage', {
+			Object.defineProperty(globalThis, 'localStorage', {
 				get() {
 					throw new Error('blocked');
 				},
@@ -58,7 +53,9 @@ test.describe('theme', () => {
 		});
 		const page = await context.newPage();
 		const errors: string[] = [];
-		page.on('pageerror', (error) => errors.push(error.message));
+		page.on('pageerror', (error) => {
+			errors.push(error.message);
+		});
 		await page.goto('/');
 		await page.getByRole('button', { name: 'Switch to dark theme' }).click();
 		await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
@@ -108,32 +105,7 @@ test.describe('mobile menu', () => {
 
 test.describe('install tabs', () => {
 	test('arrows, Home and End move, select and focus, and the code block follows', async ({ page }) => {
-		for (const path of ['/', '/get-started']) {
-			await page.goto(path);
-			const claude = page.getByRole('tab', { name: 'Claude Code' });
-			const codex = page.getByRole('tab', { name: 'Codex' });
-			await expect(claude).toHaveAttribute('aria-selected', 'true');
-			await expect(claude).toHaveAttribute('tabindex', '0');
-			await expect(codex).toHaveAttribute('tabindex', '-1');
-			await claude.focus();
-			await page.keyboard.press('ArrowRight');
-			await expect(codex).toBeFocused();
-			await expect(codex).toHaveAttribute('aria-selected', 'true');
-			await expect(claude).toHaveAttribute('aria-selected', 'false');
-			const panel = page.getByRole('tabpanel');
-			await expect(panel.locator('[data-agent-code]:visible')).toHaveCount(1);
-			await expect(panel.locator('[data-agent-code]:visible')).toContainText('[Codex install command, to be added when the skill is published]');
-			await expect(panel.getByRole('region', { name: 'Codex, scrollable' })).toBeVisible();
-			await page.keyboard.press('ArrowLeft');
-			await expect(claude).toBeFocused();
-			await page.keyboard.press('End');
-			await expect(codex).toBeFocused();
-			await expect(codex).toHaveAttribute('aria-selected', 'true');
-			await page.keyboard.press('Home');
-			await expect(claude).toBeFocused();
-			await expect(claude).toHaveAttribute('aria-selected', 'true');
-			await expect(panel.locator('[data-agent-code]:visible')).toContainText('[Claude Code install command, to be added when the skill is published]');
-		}
+		for (const path of ['/', '/get-started']) await expectTabKeys(page, path);
 	});
 });
 
@@ -172,7 +144,7 @@ test.describe('copy buttons', () => {
 	test('the status only says Copied once the clipboard write has resolved', async ({ page }) => {
 		await page.addInitScript(() => {
 			Object.defineProperty(navigator, 'clipboard', {
-				value: { writeText: () => new Promise((resolve) => ((window as unknown as { finish: () => void }).finish = () => resolve(undefined))) },
+				value: { writeText: () => new Promise((resolve) => ((globalThis as unknown as WithFinish).finish = () => resolve(undefined))) },
 			});
 		});
 		await page.goto('/docs/github-action');
@@ -180,7 +152,7 @@ test.describe('copy buttons', () => {
 		await block.getByRole('button', { name: 'Copy' }).click();
 		await expect(block.getByRole('status')).toHaveText('');
 		await expect(block.getByRole('button', { name: 'Copy' })).toBeVisible();
-		await page.evaluate(() => (window as unknown as { finish: () => void }).finish());
+		await page.evaluate(() => (globalThis as unknown as WithFinish).finish());
 		await expect(block.getByRole('status')).toHaveText('Copied to clipboard');
 	});
 
@@ -193,7 +165,7 @@ test.describe('copy buttons', () => {
 		await block.getByRole('button', { name: 'Copy' }).click();
 		await expect(block.getByRole('status')).toHaveText("Couldn't copy. The text is selected, so you can copy it yourself.");
 		await expect(block.getByRole('button', { name: 'Copy' })).toBeVisible();
-		const selected = await page.evaluate(() => window.getSelection()?.toString());
+		const selected = await page.evaluate(() => globalThis.getSelection()?.toString());
 		expect(selected).toContain('runs-on: windows-2022');
 	});
 
@@ -203,18 +175,19 @@ test.describe('copy buttons', () => {
 		});
 		await page.goto('/docs/github-action');
 		const block = page.locator('.a1-code').first();
-		await block.evaluate((el) => {
-			const status = el.querySelector('[data-copy-status]')!;
-			(window as unknown as { spoken: string[] }).spoken = [];
+		await block.evaluate((element) => {
+			const status = element.querySelector('[data-copy-status]');
+			if (!status) throw new Error('the block has no copy status');
+			(globalThis as unknown as WithSpoken).spoken = [];
 			new MutationObserver(() => {
-				if (status.textContent) (window as unknown as { spoken: string[] }).spoken.push(status.textContent);
+				if (status.textContent) (globalThis as unknown as WithSpoken).spoken.push(status.textContent);
 			}).observe(status, { childList: true, characterData: true, subtree: true });
 		});
 		const copy = block.getByRole('button', { name: 'Copy' });
 		await copy.click();
 		await expect(block.getByRole('status')).toHaveText(/Couldn't copy/);
 		await copy.click();
-		await expect.poll(() => page.evaluate(() => (window as unknown as { spoken: string[] }).spoken.length)).toBe(2);
+		await expect.poll(() => page.evaluate(() => (globalThis as unknown as WithSpoken).spoken.length)).toBe(2);
 	});
 
 	test('no Download button anywhere', async ({ page }) => {
@@ -231,7 +204,8 @@ test.describe('keyboard', () => {
 		await page.keyboard.press('Tab');
 		const skip = page.getByRole('link', { name: 'Skip to main content' });
 		await expect(skip).toBeFocused();
-		expect((await skip.boundingBox())?.y).toBeGreaterThanOrEqual(0);
+		const box = await skip.boundingBox();
+		expect(box?.y).toBeGreaterThanOrEqual(0);
 		await page.keyboard.press('Enter');
 		await expect(page).toHaveURL(/#main$/);
 	});
@@ -240,47 +214,17 @@ test.describe('keyboard', () => {
 		test(`${path}: every control shows a 3px focus ring and is at least 44px by 44px`, async ({ page }) => {
 			await page.setViewportSize({ width: 1440, height: 900 });
 			await page.goto(path);
-			const seen = new Set<string>();
-			const problems: string[] = [];
-			for (let i = 0; i < 120; i++) {
-				await page.keyboard.press('Tab');
-				const info = await page.evaluate(() => {
-					const el = document.activeElement as HTMLElement | null;
-					if (!el || el === document.body) return null;
-					const visited = el.dataset.focusVisited === 'yes';
-					el.dataset.focusVisited = 'yes';
-					const ringOn = (node: Element) => {
-						const cs = getComputedStyle(node);
-						return cs.outlineStyle === 'solid' && parseFloat(cs.outlineWidth) >= 3;
-					};
-					const ring = ringOn(el) || (el.closest('.rc') ? ringOn(el.closest('.rc')!) : false);
-					const rect = el.getBoundingClientRect();
-					// A link inside a sentence is not a standalone control.
-					const parent = el.parentElement;
-					const inCard = Boolean(el.closest('.rc')); // the whole card is the link's hit area
-					const inText = inCard || el.tagName === 'A' && ['inline', 'inline-flex'].includes(getComputedStyle(el).display) && parent && (parent.textContent ?? '').trim() !== (el.textContent ?? '').trim();
-					return { visited, id: `${el.tagName} ${(el.textContent ?? '').trim().slice(0, 30)} ${el.getAttribute('href') ?? ''}`, ring, w: rect.width, h: rect.height, inText: Boolean(inText) };
-				});
-				if (!info) continue;
-				if (info.visited) break;
-				seen.add(info.id);
-				if (!info.ring) problems.push(`${info.id}: no 3px focus ring`);
-				if (!info.inText && (info.w < 43.5 || info.h < 43.5)) problems.push(`${info.id}: ${Math.round(info.w)}x${Math.round(info.h)}`);
+			const controls: Control[] = [];
+			for (let press = 0; press < 120; press++) {
+				if (await isBackAtAVisitedControl(page, controls)) break;
 			}
-			expect(problems).toEqual([]);
-			expect(seen.size).toBeGreaterThan(3);
+			expect(controls.flatMap(problemsWith)).toEqual([]);
+			expect(new Set(controls.map((control) => control.id)).size).toBeGreaterThan(3);
 		});
 	}
 });
 
 test.describe('GitHub, privacy and fonts', () => {
-	async function externalRequests(page: Page, paths: string[]) {
-		const hosts = new Set<string>();
-		page.on('request', (request) => hosts.add(new URL(request.url()).host));
-		for (const path of paths) await page.goto(path);
-		return [...hosts].filter((host) => !host.startsWith('127.0.0.1'));
-	}
-
 	test('every page loads fonts from the site, makes no outside request, sets no cookie and no analytics', async ({ page, context }) => {
 		const outside = await externalRequests(page, CONTENT_PAGES.map((p) => p.path));
 		expect(outside).toEqual([]);
@@ -293,15 +237,14 @@ test.describe('GitHub, privacy and fonts', () => {
 
 	test('the GitHub links, StarPill and Star buttons go to the repository, with no count', async ({ page }) => {
 		await page.goto('/');
-		for (const link of await page.getByRole('link', { name: /^GitHub( \(opens in a new tab\))?$/ }).all()) await expect(link).toHaveAttribute('href', GITHUB);
-		const star = page.getByRole('link', { name: /^Star on GitHub( \(opens in a new tab\))?$/ });
-		for (const link of await star.all()) await expect(link).toHaveAttribute('href', GITHUB);
+		await expectRepositoryLinks(page.getByRole('link', { name: /^GitHub( \(opens in a new tab\))?$/ }));
+		await expectRepositoryLinks(page.getByRole('link', { name: /^Star on GitHub( \(opens in a new tab\))?$/ }));
 		await expect(page.locator('.a1-star')).toHaveText('Star');
 		await expect(page.locator('.a1-star-count')).toHaveCount(0);
 		await page.goto('/docs/how-we-know-it-works');
 		const stars = page.getByRole('link', { name: /^Star on GitHub( \(opens in a new tab\))?$/ });
 		await expect(stars).not.toHaveCount(0);
-		for (const link of await stars.all()) await expect(link).toHaveAttribute('href', GITHUB);
+		await expectRepositoryLinks(stars);
 	});
 
 	test('the logos are the outlined artwork, and the footer logo says how to say it', async ({ page }) => {
@@ -322,8 +265,7 @@ test.describe('content the design marks as unfinished ships as designed', () => 
 
 	test('placeholders stay visible', async ({ page }) => {
 		await page.goto('/contact');
-		// The social links are all supplied now, so the only placeholders left on Contact are none: X and LinkedIn are live.
-		await expect(page.getByText(/\[(handle|page|community|channel)\]/)).toHaveCount(0);
+		await expect(page.getByText(SOCIAL_PLACEHOLDER)).toHaveCount(0);
 		await page.goto('/resources');
 		await expect(page.getByText('[Placeholder: two sentences on what this guide covers and who it’s for.]')).toBeVisible();
 		await expect(page.getByText('[Author] · [Date] · [Read time]')).toBeVisible();
@@ -343,16 +285,16 @@ test.describe('content the design marks as unfinished ships as designed', () => 
 
 test.describe('search and AI files', () => {
 	test('robots.txt and llms.txt match the a11ign-seo files exactly', async ({ request }) => {
-		expect(await (await request.get('/robots.txt')).text()).toBe(read('robots.txt'));
-		expect(await (await request.get('/llms.txt')).text()).toBe(read('llms.txt'));
+		expect(await textAt(request, '/robots.txt')).toBe(read('robots.txt'));
+		expect(await textAt(request, '/llms.txt')).toBe(read('llms.txt'));
 	});
 
 	test('the sitemap lists the 15 pages with the build date, and neither the 404 nor Resources', async ({ request }) => {
-		const xml = await (await request.get('/sitemap.xml')).text();
-		const urls = [...xml.matchAll(/<loc>([^<]+)<\/loc><lastmod>([^<]+)<\/lastmod>/g)];
+		const xml = await textAt(request, '/sitemap.xml');
+		const urls = xml.matchAll(/<loc>([^<]+)<\/loc><lastmod>([^<]+)<\/lastmod>/g).toArray();
 		expect(urls.map((m) => m[1])).toEqual(SITEMAP_PAGES.map((p) => `https://www.a11ign.com${p.path === '/' ? '/' : p.path}`));
 		const today = new Date().toISOString().slice(0, 10);
-		for (const [, , lastmod] of urls) expect(lastmod).toBe(today);
+		for (const url of urls) expect(url[2]).toBe(today);
 		expect(xml).not.toContain('[YYYY-MM-DD]');
 		expect(xml).not.toContain('404');
 		expect(xml).not.toContain('/resources');
@@ -360,11 +302,9 @@ test.describe('search and AI files', () => {
 });
 
 test.describe('JSON-LD', () => {
-	const ld = async (page: Page) => page.$$eval('script[type="application/ld+json"]', (els) => els.map((el) => JSON.parse(el.textContent ?? '')));
-
 	test('Home: a free AGPL SoftwareApplication by Daniel Beck, and no Organization anywhere', async ({ page }) => {
 		await page.goto('/');
-		const [app] = await ld(page);
+		const [app] = await structuredData(page);
 		expect(app).toMatchObject({
 			'@type': 'SoftwareApplication',
 			name: 'a11ign',
@@ -376,30 +316,137 @@ test.describe('JSON-LD', () => {
 		});
 		for (const { path } of CONTENT_PAGES) {
 			await page.goto(path);
-			expect(JSON.stringify(await ld(page))).not.toContain('Organization');
+			expect(JSON.stringify(await structuredData(page))).not.toContain('Organization');
 		}
 	});
 
 	test('FAQ: every question and answer, word for word', async ({ page }) => {
 		await page.goto('/faq');
-		const [faq] = await ld(page);
-		const onPage = await page.$$eval('details', (els) => els.map((el) => ({ q: el.querySelector('summary')!.textContent, a: el.querySelector('.ans')!.textContent })));
-		expect(faq.mainEntity.map((e: { name: string; acceptedAnswer: { text: string } }) => ({ q: e.name, a: e.acceptedAnswer.text }))).toEqual(onPage);
+		const [faq] = await structuredData(page);
+		const onPage = await page.$$eval('details', (els) => els.map((element) => ({ q: element.querySelector('summary')?.textContent, a: element.querySelector('.ans')?.textContent })));
+		expect(faq.mainEntity.map((entry: WithNameAcceptedAnswer) => ({ q: entry.name, a: entry.acceptedAnswer.text }))).toEqual(onPage);
 		expect(onPage).toHaveLength(28);
 	});
 
 	test('docs pages: an Article dated 2026-10-24 and a breadcrumb starting Home, Documentation', async ({ page }) => {
-		for (const path of ['/docs', '/docs/github-action', '/docs/how-we-know-it-works', '/docs/security', '/docs/contributing']) {
-			await page.goto(path);
-			const blocks = await ld(page);
-			const article = blocks.find((b) => b['@type'] === 'Article');
-			const crumbs = blocks.find((b) => b['@type'] === 'BreadcrumbList');
-			expect(article.datePublished).toBe('2026-10-24');
-			expect(article.dateModified).toBe('2026-10-24');
-			expect(article.headline).toBe(await page.getByRole('heading', { level: 1 }).textContent());
-			const names = crumbs.itemListElement.map((i: { name: string }) => i.name);
-			expect(names.slice(0, 2)).toEqual(['Home', 'Documentation']);
-			expect(names).toHaveLength(path === '/docs' ? 2 : 3);
-		}
+		for (const path of ['/docs', '/docs/github-action', '/docs/how-we-know-it-works', '/docs/security', '/docs/contributing']) await expectArticle(page, path);
 	});
 });
+
+async function expectSystemTheme(browser: Browser, scheme: 'light' | 'dark') {
+	const context = await browser.newContext({ colorScheme: scheme });
+	const page = await context.newPage();
+	await page.goto('/');
+	const ground = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+	expect(ground).toBe(scheme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(18, 13, 28)');
+	await context.close();
+}
+
+/** The saved choice is applied while the head is parsed, before the body exists, so there is no flash of dark. */
+function recordThemeAtBody() {
+	new MutationObserver((_, observer) => {
+		if (!document.body) return;
+		(globalThis as unknown as WithThemeAtBody).themeAtBody = document.documentElement.getAttribute('data-theme');
+		observer.disconnect();
+	}).observe(document, { childList: true, subtree: true });
+}
+
+async function expectTabKeys(page: Page, path: string) {
+	await page.goto(path);
+	const claude = page.getByRole('tab', { name: 'Claude Code' });
+	const codex = page.getByRole('tab', { name: 'Codex' });
+	await expect(claude).toHaveAttribute('aria-selected', 'true');
+	await expect(claude).toHaveAttribute('tabindex', '0');
+	await expect(codex).toHaveAttribute('tabindex', '-1');
+	await claude.focus();
+	await page.keyboard.press('ArrowRight');
+	await expect(codex).toBeFocused();
+	await expect(codex).toHaveAttribute('aria-selected', 'true');
+	await expect(claude).toHaveAttribute('aria-selected', 'false');
+	const panel = page.getByRole('tabpanel');
+	await expect(panel.locator('[data-agent-code]:visible')).toHaveCount(1);
+	await expect(panel.locator('[data-agent-code]:visible')).toContainText('[Codex install command, to be added when the skill is published]');
+	await expect(panel.getByRole('region', { name: 'Codex, scrollable' })).toBeVisible();
+	await page.keyboard.press('ArrowLeft');
+	await expect(claude).toBeFocused();
+	await page.keyboard.press('End');
+	await expect(codex).toBeFocused();
+	await expect(codex).toHaveAttribute('aria-selected', 'true');
+	await page.keyboard.press('Home');
+	await expect(claude).toBeFocused();
+	await expect(claude).toHaveAttribute('aria-selected', 'true');
+	await expect(panel.locator('[data-agent-code]:visible')).toContainText('[Claude Code install command, to be added when the skill is published]');
+}
+
+/**
+ * Presses Tab once and notes the control it lands on.
+ * @param page the page under test
+ * @param controls the controls met so far, which a new one is added to
+ */
+async function isBackAtAVisitedControl(page: Page, controls: Control[]) {
+	await page.keyboard.press('Tab');
+	const control = await page.evaluate(describeFocused);
+	if (control && !control.visited) controls.push(control);
+	return control?.visited === true;
+}
+
+/**
+ * Runs in the page. A link inside a sentence is not a standalone control, and in a card the whole card is the link's hit area.
+ */
+function describeFocused(): Control | null {
+	const element = document.activeElement as HTMLElement | null;
+	if (!element || element === document.body) return null;
+	const isVisited = element.dataset.focusVisited === 'yes';
+	element.dataset.focusVisited = 'yes';
+	const card = element.closest('.rc');
+	const isRing = [element, card].some((node) => {
+		if (!node) return false;
+		const cs = getComputedStyle(node);
+		return cs.outlineStyle === 'solid' && Number(cs.outlineWidth.replace('px', '')) >= 3;
+	});
+	const rect = element.getBoundingClientRect();
+	const parent = element.parentElement;
+	const isInSentence = element.tagName === 'A' && ['inline', 'inline-flex'].includes(getComputedStyle(element).display) && parent && (parent.textContent ?? '').trim() !== (element.textContent ?? '').trim();
+	const inText = Boolean(card) || isInSentence;
+	return { visited: isVisited, id: `${element.tagName} ${(element.textContent ?? '').trim().slice(0, 30)} ${element.getAttribute('href') ?? ''}`, ring: isRing, w: rect.width, h: rect.height, inText: Boolean(inText) };
+}
+
+function problemsWith(control: Control) {
+	const problems: string[] = [];
+	if (!control.ring) problems.push(`${control.id}: no 3px focus ring`);
+	if (isTooSmall(control)) problems.push(`${control.id}: ${Math.round(control.w)}x${Math.round(control.h)}`);
+	return problems;
+}
+
+function isTooSmall({ inText, w, h }: Control) {
+	return !inText && (w < 43.5 || h < 43.5);
+}
+
+async function externalRequests(page: Page, paths: string[]) {
+	const hosts = new Set<string>();
+	page.on('request', (request) => hosts.add(new URL(request.url()).host));
+	for (const path of paths) await page.goto(path);
+	return [...hosts].filter((host) => !host.startsWith('127.0.0.1'));
+}
+
+async function expectRepositoryLinks(locator: Locator) {
+	const links = await locator.all();
+	for (const link of links) await expect(link).toHaveAttribute('href', GITHUB);
+}
+
+async function expectArticle(page: Page, path: string) {
+	await page.goto(path);
+	const blocks = await structuredData(page);
+	const article = blocks.find((b) => b['@type'] === 'Article');
+	const crumbs = blocks.find((b) => b['@type'] === 'BreadcrumbList');
+	expect(article.datePublished).toBe('2026-10-24');
+	expect(article.dateModified).toBe('2026-10-24');
+	expect(article.headline).toBe(await page.getByRole('heading', { level: 1 }).textContent());
+	const names = crumbs.itemListElement.map((i: WithName) => i.name);
+	expect(names.slice(0, 2)).toEqual(['Home', 'Documentation']);
+	expect(names).toHaveLength(path === '/docs' ? 2 : 3);
+}
+
+async function structuredData(page: Page) {
+	return page.$$eval('script[type="application/ld+json"]', (els) => els.map((element) => JSON.parse(element.textContent ?? '')));
+}

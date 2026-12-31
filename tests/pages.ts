@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
 
-/** Every page, and the JSON-LD @types it must carry. The 404 is reached through an address that does not exist. */
+/**
+ * Every page, and the JSON-LD @types it must carry. The 404 is reached through an address that does not exist.
+ * Resources is hidden at launch: noindex, and not in the sitemap, until the site has enough posts (src/data/resources.ts).
+ */
 export const PAGES = [
 	{ path: '/', ld: ['SoftwareApplication'] },
 	{ path: '/get-started', ld: [] },
@@ -10,7 +13,6 @@ export const PAGES = [
 	{ path: '/docs/how-we-know-it-works', ld: ['Article', 'BreadcrumbList'] },
 	{ path: '/docs/security', ld: ['Article', 'BreadcrumbList'] },
 	{ path: '/docs/contributing', ld: ['Article', 'BreadcrumbList'] },
-	// Resources is hidden at launch: noindex, and not in the sitemap, until the site has enough posts (src/data/resources.ts).
 	{ path: '/resources', ld: [], hidden: true },
 	{ path: '/about', ld: [] },
 	{ path: '/faq', ld: ['FAQPage'] },
@@ -32,11 +34,14 @@ export const RESOURCES_SEO = { title: 'Resources', description: 'How-tos, guides
 
 const readme = readFileSync(new URL('../src/data/seo/README.md', import.meta.url), 'utf8');
 
-/** The a11ign-seo pack's title and description for a page, read straight from its README table. */
+/**
+ * The a11ign-seo pack's title and description for a page, read straight from its README table.
+ * @param path the page's address on the site
+ */
 export function seoFor(path: string) {
 	if (path === '/resources') return RESOURCES_SEO;
 	const row = readme.split('\n').find((line) => line.startsWith(`| \`${path}\` |`));
 	if (!row) throw new Error(`No SEO row for ${path}`);
-	const [, , title, description] = row.split('|').map((cell) => cell.trim());
+	const [title, description] = row.split('|').slice(2).map((cell) => cell.trim());
 	return { title, description };
 }

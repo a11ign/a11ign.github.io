@@ -1,6 +1,6 @@
 ---
 import { GITHUB_URL, LINKEDIN_URL, X_URL, href } from '../lib/site';
-import { resourcesLive } from '../data/resources';
+import { areResourcesLive } from '../data/resources';
 import Logo from './Logo.astro';
 
 // X and LinkedIn are live. Reddit and YouTube wait until there is content for them.
@@ -12,7 +12,7 @@ const links = [
 	{ label: 'Get started', href: href('/get-started') },
 	{ label: 'What it checks', href: href('/what-it-checks') },
 	{ label: 'Docs', href: href('/docs') },
-	...(resourcesLive ? [{ label: 'Resources', href: href('/resources') }] : []),
+	...(areResourcesLive ? [{ label: 'Resources', href: href('/resources') }] : []),
 	{ label: 'FAQ', href: href('/faq') },
 	{ label: 'About', href: href('/about') },
 	{ label: 'GitHub', href: GITHUB_URL },

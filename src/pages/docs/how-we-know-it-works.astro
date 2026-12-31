@@ -4,11 +4,11 @@ import Page from '../../layouts/Page.astro';
 import Badge from '../../components/Badge.astro';
 import Button from '../../components/Button.astro';
 import { href, GITHUB_URL, pageMeta } from '../../lib/site';
-import { docsArticle, docsBreadcrumbs } from '../../lib/jsonld';
+import { documentationArticle, documentationBreadcrumbs } from '../../lib/jsonld';
 const h1 = "How we know it works";
 ---
 
-<Page path="/docs/how-we-know-it-works" ogType="article" jsonLd={[docsArticle(h1, pageMeta('/docs/how-we-know-it-works').description, '/docs/how-we-know-it-works'), docsBreadcrumbs(h1, '/docs/how-we-know-it-works')]}>
+<Page path="/docs/how-we-know-it-works" ogType="article" jsonLd={[documentationArticle(h1, pageMeta('/docs/how-we-know-it-works').description, '/docs/how-we-know-it-works'), documentationBreadcrumbs(h1, '/docs/how-we-know-it-works')]}>
 	<main id="main" tabindex="-1">
 	    <div class="bd first"><div class="wrap"><h1 class="t60">How we know it works</h1></div></div>
 	    <div class="bd"><section class="wrap prose" aria-labelledby="e0" style="gap:var(--space-4)"><div class="sh"><span class="num ico" aria-hidden="true"></span><h2 id="e0" class="t28">The short answer</h2></div>
